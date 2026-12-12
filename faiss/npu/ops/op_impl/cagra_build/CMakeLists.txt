@@ -1,0 +1,15 @@
+add_all_modules_sources(
+  OPTYPE
+    cagra_nnd_init
+    cagra_nnd_sample_reverse
+    cagra_nnd_local_join
+    cagra_nnd_update
+    cagra_prune_reverse
+    cagra_merge
+  ACLNNTYPE
+    aclnn
+    aclnn
+    aclnn
+    aclnn
+    aclnn
+    aclnn)

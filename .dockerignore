@@ -1,0 +1,40 @@
+# Datasets and generated test data
+/sift1M
+**/*.bin
+**/*.fvecs
+**/*.ivecs
+
+# Build and packaging outputs
+/build/
+/dist/
+**/dist/
+**/*.whl
+**/*.egg-info
+/faiss/npu/ops/build/
+/faiss/npu/ops/build_out/
+
+# Version control and Docker metadata
+/.git/
+**/.git
+/.gitignore
+/.dockerignore
+
+# IDE and temporary files
+/.idea/
+/.vscode/
+**/*.swp
+**/*~
+**/__pycache__/
+**/*.pyc
+**/.DS_Store
+
+# Sensitive local files
+**/.env
+**/.env.*
+**/.envrc
+**/*.key
+**/*.pem
+**/*.cert
+**/credentials
+**/secrets
+**/credentials.json

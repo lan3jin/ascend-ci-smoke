@@ -1,0 +1,71 @@
+name: UT
+
+on:
+  workflow_call:
+    inputs:
+      IMAGE_FLAG:
+        required: true
+        type: string
+        description: "Full container image address"
+      runs_on_arch:
+        required: true
+        type: string
+        description: "Runner label supplied by the caller"
+      TARGET_BRANCH:
+        required: false
+        type: string
+        default: ${{ atomgit.event.pull_request.base.ref }}
+      pr_id:
+        required: false
+        type: string
+        default: ${{ atomgit.event.pull_request.number }}
+      REMOTE_URL:
+        required: false
+        type: string
+        default: ${{ atomgit.repositoryurl }}
+      DEFAULT_BRANCH:
+        required: false
+        type: string
+        default: main
+
+jobs:
+  JOB_compile:
+    name: UT
+    select: selected_by_default
+    runs-on: [ self-hosted, default, npu=2 ]
+    container:
+      image: ${{ inputs.IMAGE_FLAG }}
+      options: --user root
+    steps:
+      - name: checkout
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+          fetch-depth: 0
+          path: source
+
+      - name: compile
+        shell: bash
+        run: |
+          set -e
+          repository_directory="${ATOMGIT_WORKSPACE}/source"
+          artifact_directory="${ATOMGIT_WORKSPACE}/artifacts"
+          mkdir -p "${artifact_directory}"
+          echo 'hello'
+          export COMPUTE_UNIT="ascend910b;ascend910_93;ascend950"
+
+          echo "[UT 1/4 START] cwd=$(pwd); build directory=${repository_directory}/ci/; command=bash build.sh ut"
+          cd "${repository_directory}/ci/" && bash build.sh ut
+          echo "[UT 1/4 DONE] build.sh ut completed; cwd=$(pwd)"
+
+          echo "[UT 2/4 START] cwd=$(pwd); listing=${repository_directory}/"
+          ls -la "${repository_directory}/"
+          echo "[UT 2/4 DONE] directory listing completed"
+
+          echo "[UT 3/4 START] cwd=$(pwd); source=${repository_directory}/build/coverage/report/index.html; destination=${repository_directory}/build/coverage/report/faiss_ut.html"
+          mv "${repository_directory}/build/coverage/report/index.html" "${repository_directory}/build/coverage/report/faiss_ut.html"
+          echo "[UT 3/4 DONE] coverage report renamed"
+
+          echo "[UT 4/4 START] cwd=$(pwd); source=${repository_directory}/build/coverage/report/faiss_ut.html; artifact_directory=${artifact_directory}"
+          cp -p -f -r "${repository_directory}/build/coverage/report/faiss_ut.html" "${artifact_directory}/"
+          echo "[UT 4/4 DONE] coverage report copied"

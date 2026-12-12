@@ -1,0 +1,64 @@
+name: PreSmoke
+
+on:
+  workflow_call:
+    inputs:
+      IMAGE_FLAG:
+        required: true
+        type: string
+        description: "Full container image address"
+      runs_on_arch:
+        required: true
+        type: string
+        description: "Runner label supplied by the caller"
+      TARGET_BRANCH:
+        required: false
+        type: string
+        default: ${{ atomgit.event.pull_request.base.ref }}
+      pr_id:
+        required: false
+        type: string
+        default: ${{ atomgit.event.pull_request.number }}
+      REMOTE_URL:
+        required: false
+        type: string
+        default: ${{ atomgit.repositoryurl }}
+      DEFAULT_BRANCH:
+        required: false
+        type: string
+        default: main
+
+jobs:
+  JOB_compile:
+    name: PreSmoke
+    select: selected_by_default
+    runs-on: [ self-hosted, default, npu=2 ]
+    container:
+      image: ${{ inputs.IMAGE_FLAG }}
+      options: --user root
+    steps:
+      - name: checkout
+        uses: checkout
+        with:
+          ref: refs/merge-requests/${{ inputs.pr_id }}/merge
+          fetch-depth: 0
+          path: source
+
+      - name: Download build artifact
+        uses: download-artifact
+        with:
+          name: ${{ atomgit.repository }}-arm
+          path: ./
+
+      - name: compile
+        shell: bash
+        run: |
+          set -e
+          echo "[PreSmoke] artifact download directory: ${ATOMGIT_WORKSPACE}"
+          ls -la "${ATOMGIT_WORKSPACE}"
+          echo "[PreSmoke] wheel available to run_presmoke.sh:"
+          ls -la "${ATOMGIT_WORKSPACE}/"faiss_ascend-*.whl
+          # ci/../.. resolves to the workspace containing the downloaded wheels.
+          SMOKE_SCRIPT_PATH="${ATOMGIT_WORKSPACE}/source/ci"
+          cd "${SMOKE_SCRIPT_PATH}"
+          bash run_presmoke.sh

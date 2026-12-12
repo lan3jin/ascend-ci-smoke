@@ -1,0 +1,3 @@
+[submodule "thirdparty/CRoaring"]
+	path = thirdparty/CRoaring
+	url = https://gitcode.com/gh_mirrors/cr/CRoaring.git
