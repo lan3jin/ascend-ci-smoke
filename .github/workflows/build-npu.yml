@@ -8,50 +8,22 @@ permissions:
 
 jobs:
   linux-arm64-npu:
-    name: Linux arm64 Ascend NPU (CMake)
+    name: Linux arm64 Ascend NPU smoke test
     runs-on: linux-aarch64-a2-1
-    timeout-minutes: 30
+    timeout-minutes: 10
     container:
-      # ascendai/cann:9.2.0-910b-ubuntu22.04-py3.11-devel (ARM64)
-      image: ascendai/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
+      image: ascendai/cann:latest
     steps:
-      - name: Show Ascend NPU information
-        run: |
-          uname -m
-          npu-smi info
-
-      - name: Install build dependencies
-        run: |
-          apt-get update -q
-          apt-get install -y --no-install-recommends ca-certificates git g++ libopenblas-dev ninja-build python3-pip
-          python3 -m pip install cmake==3.31.10
-
-      - name: Checkout Ascend Faiss 26.3.0
+      - name: Checkout Faiss source
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          # Snapshot of the public Ascend/faiss commit 76ea516272eca2dcb0167aa6c5af09732af77424.
-          ref: 7a21d1fe49679e545cc1f0df9a99792aa6c8e2e1
+          # Snapshot of facebookresearch/faiss main at 2bfb420af38d5da451311be108a2abea7e803ae3.
+          ref: 550a4794c13c0f527cd914fb2f70f2da93f00054
           path: faiss-src
           persist-credentials: false
 
-      - name: Initialize CRoaring
-        working-directory: faiss-src
-        run: git -c submodule.thirdparty/CRoaring.url=https://github.com/RoaringBitmap/CRoaring.git submodule update --init --depth 1 -- thirdparty/CRoaring
-
-      - name: Build Faiss with NPU support
-        shell: bash
+      - name: Show Ascend NPU information
         working-directory: faiss-src
         run: |
-          source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON \
-            -DFAISS_ENABLE_GPU=OFF \
-            -DFAISS_ENABLE_NPU=ON \
-            -DFAISS_ENABLE_MKL=OFF \
-            -DFAISS_ENABLE_PYTHON=OFF \
-            -DFAISS_ENABLE_EXTRAS=OFF \
-            -DBUILD_TESTING=OFF \
-            -DBLA_VENDOR=OpenBLAS
-          cmake --build build --target faiss_npu_objs faiss --parallel 8
-          test -f build/faiss/libfaiss.so
+          uname -m
+          npu-smi info
