@@ -912,6 +912,31 @@ endif()
 # Note: FAISS_OPT_LEVEL=dd builds DD support into main faiss target,
 # so no separate faiss_dd install is needed
 
+if(FAISS_ENABLE_NPU)
+  find_path(FAISS_CANN_INCLUDE_DIR acl/acl.h
+    HINTS ENV ASCEND_TOOLKIT_HOME ENV ASCEND_HOME_PATH
+    PATH_SUFFIXES include REQUIRED)
+  find_library(FAISS_ASCENDCL_LIBRARY ascendcl
+    HINTS ENV ASCEND_TOOLKIT_HOME ENV ASCEND_HOME_PATH
+    PATH_SUFFIXES lib64 lib REQUIRED)
+  find_library(FAISS_ACLNN_LIBRARY opapi
+    HINTS ENV ASCEND_TOOLKIT_HOME ENV ASCEND_HOME_PATH
+    PATH_SUFFIXES lib64 lib REQUIRED)
+
+  find_library(FAISS_NNOPBASE_LIBRARY nnopbase
+    HINTS ENV ASCEND_TOOLKIT_HOME ENV ASCEND_HOME_PATH
+    PATH_SUFFIXES lib64 lib REQUIRED)
+
+  add_library(faiss_npu npu/NpuIndexFlat.cpp)
+  target_include_directories(faiss_npu PRIVATE ${FAISS_CANN_INCLUDE_DIR})
+  target_link_libraries(faiss_npu PUBLIC faiss
+    PRIVATE ${FAISS_ASCENDCL_LIBRARY} ${FAISS_ACLNN_LIBRARY} ${FAISS_NNOPBASE_LIBRARY})
+  install(TARGETS faiss_npu EXPORT faiss-targets
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+  list(APPEND FAISS_HEADERS npu/NpuIndexFlat.h)
+endif()
+
 foreach(header ${FAISS_HEADERS})
   get_filename_component(dir ${header} DIRECTORY )
   install(FILES ${header}
