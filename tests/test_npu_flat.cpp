@@ -25,7 +25,8 @@ void compare_with_cpu(faiss::idx_t nb, faiss::idx_t nq, faiss::idx_t k) {
     std::vector<float> queries(nq * d);
     for (faiss::idx_t i = 0; i < nq; ++i) {
         queries[i * d] = (i % 2 == 0) ? 1.0f : -1.0f;
-        queries[i * d + 1] = 1.0f / 8;
+        // Keep neighboring scores distinct after the device's FP16 rounding.
+        queries[i * d + 1] = 1.0f / 32;
     }
 
     faiss::IndexFlatIP cpu(d);
