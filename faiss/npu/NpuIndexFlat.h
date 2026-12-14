@@ -1,25 +1,30 @@
 /*
- * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
  *
- * This source code is licensed under the license found in the
- * LICENSE file in the root directory of this source tree.
+ * This file is licensed under the MIT License. See LICENSE in the root
+ * directory of this source tree.
  */
 
 #pragma once
 
-#include <faiss/IndexFlat.h>
+#include <memory>
+
+#include <faiss/Index.h>
 
 namespace faiss::npu {
 
-/** Exhaustive inner-product search using Ascend CANN for matrix multiplication.
- * Vectors reside on the host. Search transfers tiles to one device and uses
- * Faiss heaps on the host to select the results.
- */
+class FlatIndex;
+class NpuResources;
+
+/// Single-device Ascend Flat IP with FP32 input and FP16 device storage.
+/// The dimension must be a multiple of 16. Calls on an index must be serialized.
 struct NpuIndexFlatIP : Index {
-    int device;
-    IndexFlatIP storage;
+    const int device;
+    std::shared_ptr<NpuResources> resources;
+    std::unique_ptr<FlatIndex> flat_data;
 
     explicit NpuIndexFlatIP(idx_t d, int device = 0);
+    ~NpuIndexFlatIP() override;
 
     void add(idx_t n, const float* x) override;
     void reset() override;

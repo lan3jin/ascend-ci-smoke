@@ -927,14 +927,48 @@ if(FAISS_ENABLE_NPU)
     HINTS ENV ASCEND_TOOLKIT_HOME ENV ASCEND_HOME_PATH
     PATH_SUFFIXES lib64 lib REQUIRED)
 
-  add_library(faiss_npu npu/NpuIndexFlat.cpp)
+  add_library(faiss_npu
+    npu/NpuIndexFlat.cpp
+    npu/NpuResources.cpp
+    npu/StandardNpuResources.cpp
+    npu/impl/FlatIndex.cpp
+    npu/impl/IndexUtils.cpp
+    npu/utils/DataCast.cpp
+    npu/utils/DeviceUtils.cpp
+    npu/utils/FlatOpApi.cpp
+    npu/utils/Float16.cpp
+    npu/utils/L2Norm.cpp
+    npu/utils/NpuSocInfo.cpp
+    npu/utils/StackDeviceMemory.cpp
+  )
   target_include_directories(faiss_npu PRIVATE ${FAISS_CANN_INCLUDE_DIR})
   target_link_libraries(faiss_npu PUBLIC faiss
-    PRIVATE ${FAISS_ASCENDCL_LIBRARY} ${FAISS_ACLNN_LIBRARY} ${FAISS_NNOPBASE_LIBRARY})
+    PRIVATE ${FAISS_ASCENDCL_LIBRARY} ${FAISS_ACLNN_LIBRARY} ${FAISS_NNOPBASE_LIBRARY}
+      ${CMAKE_DL_LIBS})
   install(TARGETS faiss_npu EXPORT faiss-targets
     ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
-  list(APPEND FAISS_HEADERS npu/NpuIndexFlat.h)
+  list(APPEND FAISS_HEADERS
+    npu/NpuIndexFlat.h
+    npu/NpuResources.h
+    npu/StandardNpuResources.h
+    npu/impl/FlatIndex.h
+    npu/impl/IndexUtils.h
+    npu/utils/CopyUtils.h
+    npu/utils/DataCast.h
+    npu/utils/DeviceTensor.h
+    npu/utils/DeviceTensorImpl.h
+    npu/utils/DeviceUtils.h
+    npu/utils/DeviceVector.h
+    npu/utils/FlatOpApi.h
+    npu/utils/Float16.h
+    npu/utils/L2Norm.h
+    npu/utils/MathUtils.h
+    npu/utils/NpuSocInfo.h
+    npu/utils/StackDeviceMemory.h
+    npu/utils/Tensor.h
+    npu/utils/TensorImpl.h
+  )
 endif()
 
 foreach(header ${FAISS_HEADERS})
