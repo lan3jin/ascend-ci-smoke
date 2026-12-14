@@ -15,7 +15,7 @@ jobs:
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: b76a6a6a9a3dee87f8c2e3d128b2cbbffebfb063
+          ref: a2fe4b80875427ecb3d81c4e66dcc9cd0cd471bf
           persist-credentials: false
 
       - name: Install build dependencies
@@ -54,14 +54,30 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update -q
-          apt-get install -y --no-install-recommends ca-certificates git g++-12 libgflags-dev libopenblas-dev ninja-build python3-pip
+          apt-get install -y --no-install-recommends ca-certificates gawk git g++-12 libgflags-dev libopenblas-dev make ninja-build python3-pip
           python3 -m pip install cmake==3.31.10
 
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: b76a6a6a9a3dee87f8c2e3d128b2cbbffebfb063
+          ref: a2fe4b80875427ecb3d81c4e66dcc9cd0cd471bf
           persist-credentials: false
+
+      - name: Checkout Ascend Flat operators
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Public Ascend/faiss snapshot at 76ea516272eca2dcb0167aa6c5af09732af77424.
+          ref: 7a21d1fe49679e545cc1f0df9a99792aa6c8e2e1
+          path: ascend-operators
+          sparse-checkout: faiss/npu/ops
+          persist-credentials: false
+
+      - name: Build and deploy Ascend Flat operators
+        shell: bash
+        working-directory: ascend-operators/faiss/npu/ops
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          bash ops_deploy.sh --compute-unit=ascend910b --ops=distance_flat_ip,topk_flat_cpu
 
       - name: Build and test NPU Flat
         shell: bash
@@ -79,4 +95,7 @@ jobs:
             -DBUILD_TESTING=ON \
             -DBLA_VENDOR=OpenBLAS
           cmake --build build --target test_npu_flat --parallel 8
+          vendor_dir="${ASCEND_HOME_PATH}/opp/vendors/faiss_npu_math"
+          export ASCEND_CUSTOM_OPP_PATH="${vendor_dir}${ASCEND_CUSTOM_OPP_PATH:+:${ASCEND_CUSTOM_OPP_PATH}}"
+          export LD_LIBRARY_PATH="${vendor_dir}/op_api/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
           ctest --test-dir build -R '^TestNpuFlatIP$' --output-on-failure --no-tests=error
