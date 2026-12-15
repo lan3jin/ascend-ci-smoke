@@ -15,7 +15,7 @@ jobs:
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 086b65b98b666eab588538e29c340db3cc62844f
+          ref: 86cee315f4e2741af16215d874df0765973fac16
           persist-credentials: false
 
       - name: Install build dependencies
@@ -52,7 +52,7 @@ jobs:
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 086b65b98b666eab588538e29c340db3cc62844f
+          ref: 86cee315f4e2741af16215d874df0765973fac16
           persist-credentials: false
 
       - name: Build Flat IP operators
@@ -116,7 +116,7 @@ jobs:
       - name: Checkout wheel smoke test
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 086b65b98b666eab588538e29c340db3cc62844f
+          ref: 86cee315f4e2741af16215d874df0765973fac16
           sparse-checkout: tests/npu
           persist-credentials: false
 
