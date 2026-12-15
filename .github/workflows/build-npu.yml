@@ -124,42 +124,39 @@ jobs:
           name: faiss-ascend-build-inputs
           path: handoff
 
-      - name: Install wheel and bundled operators
+      - name: Install wheel and run Flat IP UT and smoke
         shell: bash
         run: |
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
           (cd handoff && sha256sum -c SHA256SUMS)
+          ut_binary="$PWD/handoff/test_npu_flat"
+          smoke_script="$PWD/tests/npu/wheel_smoke.py"
           wheel=("$PWD"/handoff/faiss_ascend-*.whl)
           test "${#wheel[@]}" -eq 1
-          smoke_dir=$(mktemp -d "$RUNNER_TEMP/faiss-smoke.XXXXXX")
+          # Keep installer-owned files out of the Ascend runner's pod sync.
+          smoke_dir=$(mktemp -d /tmp/faiss-smoke.XXXXXX)
+          trap 'rm -rf -- "$smoke_dir"' EXIT
+          echo "::group::Install wheel and bundled operators"
           python3 -m venv "$smoke_dir/venv"
-          "$smoke_dir/venv/bin/python" -m pip install "${wheel[0]}"
+          python="$smoke_dir/venv/bin/python"
+          "$python" -I -m pip install "${wheel[0]}"
           cd "$smoke_dir"
           "$smoke_dir/venv/bin/faiss-install-ops" --install-path "$smoke_dir/opp"
-          wheel_libdir=$("$smoke_dir/venv/bin/python" -I -c 'from pathlib import Path; import faiss; print(Path(faiss.__file__).parent)')
-          echo "FAISS_SMOKE_DIR=$smoke_dir" >> "$GITHUB_ENV"
-          echo "FAISS_WHEEL_LIBDIR=$wheel_libdir" >> "$GITHUB_ENV"
-
-      - name: Unit tests (C++ Flat IP)
-        shell: bash
-        run: |
-          source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          vendor="$FAISS_SMOKE_DIR/opp/vendors/faiss_npu_math"
-          export ASCEND_CUSTOM_OPP_PATH="$vendor"
-          export LD_LIBRARY_PATH="$FAISS_WHEEL_LIBDIR:$vendor/op_api/lib:${LD_LIBRARY_PATH}"
-          chmod +x handoff/test_npu_flat
-          handoff/test_npu_flat
-
-      - name: Smoke test installed wheel
-        shell: bash
-        run: |
-          source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          vendor="$FAISS_SMOKE_DIR/opp/vendors/faiss_npu_math"
+          echo "::endgroup::"
+          vendor="$smoke_dir/opp/vendors/faiss_npu_math"
           export ASCEND_CUSTOM_OPP_PATH="$vendor"
           export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
-          smoke_script="$PWD/tests/npu/wheel_smoke.py"
-          cd "$FAISS_SMOKE_DIR"
-          "$FAISS_SMOKE_DIR/venv/bin/python" -I "$smoke_script"
+
+          echo "::group::Unit tests (C++ Flat IP)"
+          wheel_libdir=$("$python" -I -c 'from pathlib import Path; import faiss; print(Path(faiss.__file__).parent)')
+          chmod +x "$ut_binary"
+          LD_LIBRARY_PATH="$wheel_libdir:$LD_LIBRARY_PATH" "$ut_binary"
+          echo "::endgroup::"
+
+          echo "::group::Smoke test installed wheel"
+          "$python" -I "$smoke_script"
+          echo "Installed-wheel Flat IP smoke passed"
+          echo "::endgroup::"
 
       - name: Upload validated wheel
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
