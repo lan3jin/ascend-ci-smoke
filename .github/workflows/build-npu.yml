@@ -78,6 +78,7 @@ jobs:
             --config-settings build-dir=build/npu \
             --config-settings 'build.targets=swigfaiss;test_npu_flat' \
             --config-settings cmake.define.BUILD_TESTING=ON \
+            --config-settings cmake.define.BENCHMARK_ENABLE_INSTALL=OFF \
             --config-settings "cmake.define.FAISS_NPU_OPS_PACKAGE=$PWD/faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run" \
             .
           cp build/npu/tests/test_npu_flat handoff/
