@@ -35,22 +35,14 @@ jobs:
             -DBLA_VENDOR=OpenBLAS
           cmake --build build --target faiss --parallel 4
 
-  linux-arm64-npu:
-    name: Linux arm64 Ascend NPU wheel
-    runs-on: linux-aarch64-a2-1
-    timeout-minutes: 30
+  build-arm64-wheel:
+    name: Build Ascend wheel and UT binary
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
     container:
-      # Ascend CI mirror of CANN 9.2.0-910b-ubuntu22.04-py3.11-devel (ARM64)
-      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
-    env:
-      OMP_NUM_THREADS: '1'
-      OPENBLAS_NUM_THREADS: '1'
+      # CANN 9.2.0 910B Ubuntu 22.04 development image, ARM64.
+      image: quay.io/ascend/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
     steps:
-      - name: Show Ascend NPU information
-        run: |
-          uname -m
-          npu-smi info
-
       - name: Install build dependencies
         run: |
           apt-get update -q
@@ -75,49 +67,102 @@ jobs:
         env:
           CC: gcc-12
           CXX: g++-12
-          CMAKE_BUILD_PARALLEL_LEVEL: '8'
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
         run: |
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          python3 -m venv "$RUNNER_TEMP/faiss-build"
+          source "$RUNNER_TEMP/faiss-build/bin/activate"
+          python -m pip install cmake==3.31.10 'scikit-build-core>=0.11' 'swig>=4.2,<5' 'numpy>=2'
           cp pyproject-npu.toml pyproject.toml
-          python3 -m pip wheel --verbose --no-deps --wheel-dir wheelhouse \
+          python -m pip wheel --verbose --no-deps --no-build-isolation --wheel-dir handoff \
             --config-settings build-dir=build/npu \
             --config-settings 'build.targets=swigfaiss;test_npu_flat' \
             --config-settings cmake.define.BUILD_TESTING=ON \
             --config-settings "cmake.define.FAISS_NPU_OPS_PACKAGE=$PWD/faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run" \
             .
+          cp build/npu/tests/test_npu_flat handoff/
+          (cd handoff && sha256sum -- faiss_ascend-*.whl test_npu_flat > SHA256SUMS)
+
+      - name: Upload wheel and UT binary for hardware validation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: faiss-ascend-build-inputs
+          path: handoff/
+          if-no-files-found: error
+
+  validate-arm64-npu:
+    name: Ascend UT and installed-wheel smoke
+    needs: build-arm64-wheel
+    runs-on: linux-aarch64-a2-1
+    timeout-minutes: 60
+    container:
+      # Same ARM64 manifest from the Ascend CI mirror.
+      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Show Ascend NPU information
+        run: npu-smi info
+
+      - name: Install runtime dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates git libopenblas0
+
+      - name: Checkout wheel smoke test
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: 086b65b98b666eab588538e29c340db3cc62844f
+          sparse-checkout: tests/npu
+          persist-credentials: false
+
+      - name: Download wheel and UT binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: faiss-ascend-build-inputs
+          path: handoff
+
+      - name: Install wheel and bundled operators
+        shell: bash
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          (cd handoff && sha256sum -c SHA256SUMS)
+          wheel=("$PWD"/handoff/faiss_ascend-*.whl)
+          test "${#wheel[@]}" -eq 1
+          smoke_dir=$(mktemp -d "$RUNNER_TEMP/faiss-smoke.XXXXXX")
+          python3 -m venv "$smoke_dir/venv"
+          "$smoke_dir/venv/bin/python" -m pip install "${wheel[0]}"
+          cd "$smoke_dir"
+          "$smoke_dir/venv/bin/faiss-install-ops" --install-path "$smoke_dir/opp"
+          wheel_libdir=$("$smoke_dir/venv/bin/python" -I -c 'from pathlib import Path; import faiss; print(Path(faiss.__file__).parent)')
+          echo "FAISS_SMOKE_DIR=$smoke_dir" >> "$GITHUB_ENV"
+          echo "FAISS_WHEEL_LIBDIR=$wheel_libdir" >> "$GITHUB_ENV"
 
       - name: Unit tests (C++ Flat IP)
         shell: bash
         run: |
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          ut_opp=$(mktemp -d)
-          bash faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run --install-path="$ut_opp"
-          vendor="$ut_opp/vendors/faiss_npu_math"
+          vendor="$FAISS_SMOKE_DIR/opp/vendors/faiss_npu_math"
           export ASCEND_CUSTOM_OPP_PATH="$vendor"
-          export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
-          ctest --test-dir build/npu -R '^TestNpuFlatIP$' --output-on-failure --no-tests=error
+          export LD_LIBRARY_PATH="$FAISS_WHEEL_LIBDIR:$vendor/op_api/lib:${LD_LIBRARY_PATH}"
+          chmod +x handoff/test_npu_flat
+          handoff/test_npu_flat
 
       - name: Smoke test installed wheel
         shell: bash
         run: |
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          wheel=("$PWD"/wheelhouse/faiss_ascend-*.whl)
-          test "${#wheel[@]}" -eq 1
-          test -f "${wheel[0]}"
-          smoke_dir=$(mktemp -d)
-          smoke_script="$PWD/tests/npu/wheel_smoke.py"
-          python3 -m venv "$smoke_dir/venv"
-          "$smoke_dir/venv/bin/python" -m pip install "${wheel[0]}"
-          cd "$smoke_dir"
-          "$smoke_dir/venv/bin/faiss-install-ops" --install-path "$smoke_dir/opp"
-          vendor="$smoke_dir/opp/vendors/faiss_npu_math"
+          vendor="$FAISS_SMOKE_DIR/opp/vendors/faiss_npu_math"
           export ASCEND_CUSTOM_OPP_PATH="$vendor"
           export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
-          "$smoke_dir/venv/bin/python" -I "$smoke_script"
+          smoke_script="$PWD/tests/npu/wheel_smoke.py"
+          cd "$FAISS_SMOKE_DIR"
+          "$FAISS_SMOKE_DIR/venv/bin/python" -I "$smoke_script"
 
       - name: Upload validated wheel
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: faiss-ascend-cp311-aarch64
-          path: wheelhouse/faiss_ascend-*.whl
+          path: handoff/faiss_ascend-*.whl
           if-no-files-found: error
