@@ -40,8 +40,8 @@ jobs:
     runs-on: linux-aarch64-a2-1
     timeout-minutes: 30
     container:
-      # Ascend CI mirror of CANN 9.2.0-910b-ubuntu22.04-py3.11-devel (ARM64)
-      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
+      # Official Quay mirror of CANN 9.2.0-910b-ubuntu22.04-py3.11-devel (ARM64)
+      image: quay.io/ascend/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
     env:
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
