@@ -52,8 +52,10 @@ function(pack_custom)
   # ExternalProject target, whose BUILD_ALWAYS step would re-run during
   # CPack's preinstall pass and fail on re-linked objects. Build order is
   # enforced by ops_build.sh (kernels first, then the opapi link).
-  target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE
+  if(TARGET faiss_topk_binary_flat_kernels)
+    target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE
       "-Wl,--whole-archive"
       ${CMAKE_BINARY_DIR}/lib/libfaiss_topk_binary_flat_kernels.a
       "-Wl,--no-whole-archive")
+  endif()
 endfunction()
