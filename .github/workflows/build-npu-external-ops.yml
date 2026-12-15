@@ -1,0 +1,193 @@
+name: Build NPU (external operators)
+
+on:
+  push:
+    branches: [codex/faiss-external-ops]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-x86_64-cpu:
+    name: Linux x86_64 CPU (CMake)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Faiss
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libopenblas-dev ninja-build
+
+      - name: Build Faiss
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DFAISS_ENABLE_GPU=OFF \
+            -DFAISS_ENABLE_MKL=OFF \
+            -DFAISS_ENABLE_PYTHON=OFF \
+            -DFAISS_ENABLE_EXTRAS=OFF \
+            -DBUILD_TESTING=OFF \
+            -DBLA_VENDOR=OpenBLAS
+          cmake --build build --target faiss --parallel 4
+
+  build-arm64-wheel:
+    name: Build Ascend wheel and UT binary
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    container:
+      # CANN 9.2.0 910B Ubuntu 22.04 development image, ARM64.
+      image: quay.io/ascend/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates gawk git g++-12 gcc-12 libgflags-dev libopenblas-dev make ninja-build python3-pip
+          python3 -m pip install cmake==3.31.10
+
+      - name: Checkout Faiss
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Fetch pinned Ascend Faiss operators
+        shell: bash
+        env:
+          ASCEND_FAISS_REV: 76ea516272eca2dcb0167aa6c5af09732af77424
+          GIT_TERMINAL_PROMPT: '0'
+        run: |
+          test -z "$(git ls-files -- faiss/npu/ops)"
+          ops_checkout="$RUNNER_TEMP/ascend-faiss-ops"
+          git init "$ops_checkout"
+          git -C "$ops_checkout" sparse-checkout set --no-cone \
+            /faiss/npu/ops/CMakeLists.txt \
+            /faiss/npu/ops/ops_build.sh \
+            /faiss/npu/ops/cmake/ \
+            /faiss/npu/ops/common/ \
+            /faiss/npu/ops/conversion/CMakeLists.txt \
+            /faiss/npu/ops/op_impl/CMakeLists.txt \
+            /faiss/npu/ops/op_impl/common/ \
+            /faiss/npu/ops/op_impl/distance_flat_ip/ \
+            /faiss/npu/ops/op_impl/topk_flat_cpu/ \
+            /faiss/npu/ops/scripts/
+          git -C "$ops_checkout" fetch --depth=1 --no-tags \
+            https://gitcode.com/Ascend/faiss.git "$ASCEND_FAISS_REV"
+          git -C "$ops_checkout" checkout --detach FETCH_HEAD
+          test "$(git -C "$ops_checkout" rev-parse HEAD)" = "$ASCEND_FAISS_REV"
+          git -C "$ops_checkout" apply "$GITHUB_WORKSPACE/.github/patches/ascend-flat-ops.patch"
+
+      - name: Build Flat IP operators
+        shell: bash
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          cd "$RUNNER_TEMP/ascend-faiss-ops/faiss/npu/ops"
+          bash ops_build.sh --compute-unit=ascend910b --ops=distance_flat_ip,topk_flat_cpu
+
+      - name: Build wheel and UT binary
+        shell: bash
+        env:
+          CC: gcc-12
+          CXX: g++-12
+          CMAKE_BUILD_PARALLEL_LEVEL: '4'
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          python3 -m venv "$RUNNER_TEMP/faiss-build"
+          source "$RUNNER_TEMP/faiss-build/bin/activate"
+          python -m pip install cmake==3.31.10 'scikit-build-core>=0.11' 'swig>=4.2,<5' 'numpy>=2'
+          cp pyproject-npu.toml pyproject.toml
+          python -m pip wheel --verbose --no-deps --no-build-isolation --wheel-dir handoff \
+            --config-settings build-dir=build/npu \
+            --config-settings 'build.targets=swigfaiss;test_npu_flat' \
+            --config-settings cmake.define.BUILD_TESTING=ON \
+            --config-settings cmake.define.BENCHMARK_ENABLE_INSTALL=OFF \
+            --config-settings "cmake.define.FAISS_NPU_OPS_PACKAGE=$RUNNER_TEMP/ascend-faiss-ops/faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run" \
+            .
+          cp build/npu/tests/test_npu_flat handoff/
+          # Ship the exact GoogleTest libraries linked by the UT executable.
+          cp build/npu/lib/libgtest*.so.* handoff/
+          (cd handoff && sha256sum -- faiss_ascend-*.whl test_npu_flat libgtest*.so.* > SHA256SUMS)
+
+      - name: Upload wheel and UT binary for hardware validation
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: faiss-ascend-external-ops-build-inputs
+          path: handoff/
+          if-no-files-found: error
+
+  validate-arm64-npu:
+    name: Ascend UT and installed-wheel smoke
+    needs: build-arm64-wheel
+    runs-on: linux-aarch64-a2-1
+    timeout-minutes: 60
+    container:
+      # Same ARM64 manifest from the Ascend CI mirror.
+      image: swr.cn-southwest-2.myhuaweicloud.com/base_image/ascend-ci/cann@sha256:3140b04b0327c950f4eb26d2af99f2f17e65df089d2aeba0578bec12c27c5b8b
+    env:
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - name: Show Ascend NPU information
+        run: npu-smi info
+
+      - name: Install runtime dependencies
+        run: |
+          apt-get update -q
+          apt-get install -y --no-install-recommends ca-certificates git libopenblas0
+
+      - name: Checkout wheel smoke test
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: tests/npu
+          persist-credentials: false
+
+      - name: Download wheel and UT binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: faiss-ascend-external-ops-build-inputs
+          path: handoff
+
+      - name: Install wheel and run Flat IP UT and smoke
+        shell: bash
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          (cd handoff && sha256sum -c SHA256SUMS)
+          handoff_dir="$PWD/handoff"
+          ut_binary="$handoff_dir/test_npu_flat"
+          smoke_script="$PWD/tests/npu/wheel_smoke.py"
+          wheel=("$handoff_dir"/faiss_ascend-*.whl)
+          test "${#wheel[@]}" -eq 1
+          # Keep installer-owned files out of the Ascend runner's pod sync.
+          smoke_dir=$(mktemp -d /tmp/faiss-smoke.XXXXXX)
+          trap 'rm -rf -- "$smoke_dir"' EXIT
+          echo "::group::Install wheel and bundled operators"
+          python3 -m venv "$smoke_dir/venv"
+          python="$smoke_dir/venv/bin/python"
+          "$python" -I -m pip install "${wheel[0]}"
+          cd "$smoke_dir"
+          "$smoke_dir/venv/bin/faiss-install-ops" --install-path "$smoke_dir/opp"
+          echo "::endgroup::"
+          vendor="$smoke_dir/opp/vendors/faiss_npu_math"
+          export ASCEND_CUSTOM_OPP_PATH="$vendor"
+          export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
+
+          echo "::group::Unit tests (C++ Flat IP)"
+          wheel_libdir=$("$python" -I -c 'from pathlib import Path; import faiss; print(Path(faiss.__file__).parent)')
+          chmod +x "$ut_binary"
+          LD_LIBRARY_PATH="$wheel_libdir:$handoff_dir:$LD_LIBRARY_PATH" "$ut_binary"
+          echo "::endgroup::"
+
+          echo "::group::Smoke test installed wheel"
+          "$python" -I "$smoke_script"
+          echo "Installed-wheel Flat IP smoke passed"
+          echo "::endgroup::"
+
+      - name: Upload validated wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: faiss-ascend-external-ops-cp311-aarch64
+          path: handoff/faiss_ascend-*.whl
+          if-no-files-found: error

@@ -1,0 +1,28 @@
+diff --git a/faiss/npu/ops/cmake/package.cmake b/faiss/npu/ops/cmake/package.cmake
+index da99f6b..a171979 100644
+--- a/faiss/npu/ops/cmake/package.cmake
++++ b/faiss/npu/ops/cmake/package.cmake
+@@ -46,14 +46,22 @@ function(pack_custom)
+   # Override default output name: libcust_opapi.so -> libfaiss_npu_opapi.so
+   set_target_properties(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PROPERTIES OUTPUT_NAME faiss_npu_opapi)
+
++  # Flat operators call CANN l0op functions. Declare their library here so
++  # dlopen can resolve them from Python as well as from a C++ executable.
++  find_library(CANN_OPAPI_LIBRARY opapi
++    HINTS "${ASCEND_DIR}" PATH_SUFFIXES lib64 lib REQUIRED)
++  target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE ${CANN_OPAPI_LIBRARY})
++
+   # Merge the BinaryFlat TopK kernels into the opapi library so a single .so
+   # is shipped. The kernel archive is linked by file path instead of target
+   # name on purpose: the opapi target must not depend on the ascendc
+   # ExternalProject target, whose BUILD_ALWAYS step would re-run during
+   # CPack's preinstall pass and fail on re-linked objects. Build order is
+   # enforced by ops_build.sh (kernels first, then the opapi link).
+-  target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE
++  if(TARGET faiss_topk_binary_flat_kernels)
++    target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE
+       "-Wl,--whole-archive"
+       ${CMAKE_BINARY_DIR}/lib/libfaiss_topk_binary_flat_kernels.a
+       "-Wl,--no-whole-archive")
++  endif()
+ endfunction()
