@@ -82,7 +82,9 @@ jobs:
             --config-settings "cmake.define.FAISS_NPU_OPS_PACKAGE=$PWD/faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run" \
             .
           cp build/npu/tests/test_npu_flat handoff/
-          (cd handoff && sha256sum -- faiss_ascend-*.whl test_npu_flat > SHA256SUMS)
+          # Ship the exact GoogleTest libraries linked by the UT executable.
+          cp build/npu/lib/libgtest*.so.* handoff/
+          (cd handoff && sha256sum -- faiss_ascend-*.whl test_npu_flat libgtest*.so.* > SHA256SUMS)
 
       - name: Upload wheel and UT binary for hardware validation
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -129,9 +131,10 @@ jobs:
         run: |
           source /usr/local/Ascend/ascend-toolkit/set_env.sh
           (cd handoff && sha256sum -c SHA256SUMS)
-          ut_binary="$PWD/handoff/test_npu_flat"
+          handoff_dir="$PWD/handoff"
+          ut_binary="$handoff_dir/test_npu_flat"
           smoke_script="$PWD/tests/npu/wheel_smoke.py"
-          wheel=("$PWD"/handoff/faiss_ascend-*.whl)
+          wheel=("$handoff_dir"/faiss_ascend-*.whl)
           test "${#wheel[@]}" -eq 1
           # Keep installer-owned files out of the Ascend runner's pod sync.
           smoke_dir=$(mktemp -d /tmp/faiss-smoke.XXXXXX)
@@ -150,7 +153,7 @@ jobs:
           echo "::group::Unit tests (C++ Flat IP)"
           wheel_libdir=$("$python" -I -c 'from pathlib import Path; import faiss; print(Path(faiss.__file__).parent)')
           chmod +x "$ut_binary"
-          LD_LIBRARY_PATH="$wheel_libdir:$LD_LIBRARY_PATH" "$ut_binary"
+          LD_LIBRARY_PATH="$wheel_libdir:$handoff_dir:$LD_LIBRARY_PATH" "$ut_binary"
           echo "::endgroup::"
 
           echo "::group::Smoke test installed wheel"
