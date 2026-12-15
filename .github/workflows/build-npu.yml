@@ -15,7 +15,7 @@ jobs:
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 42f32389e2a559d840024f2ea0c3a3b61ea972a2
+          ref: 657c7d3ca19912b49d90600e6becef301fa3c44d
           persist-credentials: false
 
       - name: Install build dependencies
@@ -36,7 +36,7 @@ jobs:
           cmake --build build --target faiss --parallel 4
 
   linux-arm64-npu:
-    name: Linux arm64 Ascend NPU (CMake)
+    name: Linux arm64 Ascend NPU wheel
     runs-on: linux-aarch64-a2-1
     timeout-minutes: 30
     container:
@@ -54,48 +54,70 @@ jobs:
       - name: Install build dependencies
         run: |
           apt-get update -q
-          apt-get install -y --no-install-recommends ca-certificates gawk git g++-12 libgflags-dev libopenblas-dev make ninja-build python3-pip
+          apt-get install -y --no-install-recommends ca-certificates gawk git g++-12 gcc-12 libgflags-dev libopenblas-dev make ninja-build python3-pip
           python3 -m pip install cmake==3.31.10
 
       - name: Checkout Faiss
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          ref: 42f32389e2a559d840024f2ea0c3a3b61ea972a2
+          ref: 657c7d3ca19912b49d90600e6becef301fa3c44d
           persist-credentials: false
 
-      - name: Checkout Ascend Flat operators
-        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build Flat IP operators
+        shell: bash
+        working-directory: faiss/npu/ops
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          bash ops_build.sh --compute-unit=ascend910b --ops=distance_flat_ip,topk_flat_cpu
+
+      - name: Build wheel and UT binary
+        shell: bash
+        env:
+          CC: gcc-12
+          CXX: g++-12
+          CMAKE_BUILD_PARALLEL_LEVEL: '8'
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          cp pyproject-npu.toml pyproject.toml
+          python3 -m pip wheel --verbose --no-deps --wheel-dir wheelhouse \
+            --config-settings build-dir=build/npu \
+            --config-settings 'build.targets=swigfaiss;test_npu_flat' \
+            --config-settings cmake.define.BUILD_TESTING=ON \
+            --config-settings "cmake.define.FAISS_NPU_OPS_PACKAGE=$PWD/faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run" \
+            .
+
+      - name: Unit tests (C++ Flat IP)
+        shell: bash
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          ut_opp=$(mktemp -d)
+          bash faiss/npu/ops/build_out/ops_faiss_npu_aarch64.run --install-path="$ut_opp"
+          vendor="$ut_opp/vendors/faiss_npu_math"
+          export ASCEND_CUSTOM_OPP_PATH="$vendor"
+          export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
+          ctest --test-dir build/npu -R '^TestNpuFlatIP$' --output-on-failure --no-tests=error
+
+      - name: Smoke test installed wheel
+        shell: bash
+        run: |
+          source /usr/local/Ascend/ascend-toolkit/set_env.sh
+          wheel=("$PWD"/wheelhouse/faiss_ascend-*.whl)
+          test "${#wheel[@]}" -eq 1
+          test -f "${wheel[0]}"
+          smoke_dir=$(mktemp -d)
+          smoke_script="$PWD/tests/npu/wheel_smoke.py"
+          python3 -m venv "$smoke_dir/venv"
+          "$smoke_dir/venv/bin/python" -m pip install "${wheel[0]}"
+          cd "$smoke_dir"
+          "$smoke_dir/venv/bin/faiss-install-ops" --install-path "$smoke_dir/opp"
+          vendor="$smoke_dir/opp/vendors/faiss_npu_math"
+          export ASCEND_CUSTOM_OPP_PATH="$vendor"
+          export LD_LIBRARY_PATH="$vendor/op_api/lib:${LD_LIBRARY_PATH}"
+          "$smoke_dir/venv/bin/python" -I "$smoke_script"
+
+      - name: Upload validated wheel
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          # Public Ascend/faiss snapshot at 76ea516272eca2dcb0167aa6c5af09732af77424.
-          ref: 7a21d1fe49679e545cc1f0df9a99792aa6c8e2e1
-          path: ascend-operators
-          sparse-checkout: faiss/npu/ops
-          persist-credentials: false
-
-      - name: Build and deploy Ascend Flat operators
-        shell: bash
-        working-directory: ascend-operators/faiss/npu/ops
-        run: |
-          source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          bash ops_deploy.sh --compute-unit=ascend910b --ops=distance_flat_ip,topk_flat_cpu
-
-      - name: Build and test NPU Flat
-        shell: bash
-        run: |
-          source /usr/local/Ascend/ascend-toolkit/set_env.sh
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_CXX_COMPILER=g++-12 \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DBUILD_SHARED_LIBS=ON \
-            -DFAISS_ENABLE_GPU=OFF \
-            -DFAISS_ENABLE_NPU=ON \
-            -DFAISS_ENABLE_MKL=OFF \
-            -DFAISS_ENABLE_PYTHON=OFF \
-            -DFAISS_ENABLE_EXTRAS=OFF \
-            -DBUILD_TESTING=ON \
-            -DBLA_VENDOR=OpenBLAS
-          cmake --build build --target test_npu_flat --parallel 8
-          vendor_dir="${ASCEND_HOME_PATH}/opp/vendors/faiss_npu_math"
-          export ASCEND_CUSTOM_OPP_PATH="${vendor_dir}${ASCEND_CUSTOM_OPP_PATH:+:${ASCEND_CUSTOM_OPP_PATH}}"
-          export LD_LIBRARY_PATH="${vendor_dir}/op_api/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
-          ctest --test-dir build -R '^TestNpuFlatIP$' --output-on-failure --no-tests=error
+          name: faiss-ascend-cp311-aarch64
+          path: wheelhouse/faiss_ascend-*.whl
+          if-no-files-found: error
