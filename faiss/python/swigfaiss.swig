@@ -88,6 +88,9 @@ typedef uint64_t size_t;
 #include <faiss/impl/zerocopy_io.h>
 
 #include <faiss/IndexFlat.h>
+#ifdef FAISS_ENABLE_NPU
+#include <faiss/npu/NpuIndexFlat.h>
+#endif
 #include <faiss/VectorTransform.h>
 #include <faiss/IndexPreTransform.h>
 #include <faiss/IndexLSH.h>
@@ -600,6 +603,11 @@ void gpu_sync_all_devices()
 %ignore faiss::IndexFlatPanorama::pano;
 
 %include  <faiss/IndexFlat.h>
+#ifdef FAISS_ENABLE_NPU
+%ignore faiss::npu::NpuIndexFlatIP::resources;
+%ignore faiss::npu::NpuIndexFlatIP::flat_data;
+%include <faiss/npu/NpuIndexFlat.h>
+#endif
 %include  <faiss/impl/ClusteringInitialization.h>
 %include  <faiss/Clustering.h>
 %include  <faiss/Emeans.h>
@@ -982,6 +990,9 @@ public:
     DOWNCAST ( IndexIVFFlat )
     DOWNCAST ( IndexIVF )
     DOWNCAST ( IndexFlatIP )
+#ifdef FAISS_ENABLE_NPU
+    DOWNCAST2 ( npu::NpuIndexFlatIP, npu__NpuIndexFlatIP )
+#endif
     DOWNCAST ( IndexFlatIPPanorama )
     DOWNCAST ( IndexFlatL2 )
     DOWNCAST ( IndexFlatL2Panorama )

@@ -1,0 +1,39 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# This source code is licensed under the MIT license found in the
+# LICENSE file in the root directory of this source tree.
+
+[build-system]
+requires = ["scikit-build-core>=0.11", "swig>=4.2,<5", "numpy>=2"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "faiss-ascend"
+dynamic = ["version"]
+description = "Faiss with the Ascend NPU Flat index"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES"]
+requires-python = ">=3.11,<3.12"
+dependencies = ["numpy>=1.25", "packaging"]
+
+[project.scripts]
+faiss-install-ops = "faiss.npu_setup:main"
+
+[tool.scikit-build]
+cmake.build-type = "Release"
+metadata.version.provider = "scikit_build_core.metadata.regex"
+metadata.version.input = "CMakeLists.txt"
+metadata.version.regex = '^\s+VERSION\s+(?P<value>[0-9]+\.[0-9]+\.[0-9]+)'
+wheel.exclude = ["include/**", "share/**", "lib/**", "lib64/**", "bin/**"]
+
+[tool.scikit-build.cmake.define]
+FAISS_OPT_LEVEL = "generic"
+FAISS_ENABLE_GPU = "OFF"
+FAISS_ENABLE_NPU = "ON"
+FAISS_ENABLE_PYTHON = "ON"
+FAISS_ENABLE_MKL = "OFF"
+FAISS_ENABLE_EXTRAS = "OFF"
+BUILD_TESTING = "OFF"
+BUILD_SHARED_LIBS = "ON"
+BLA_VENDOR = "OpenBLAS"

@@ -38,6 +38,9 @@ macro(configure_swigfaiss source)
       SWIG_FLAGS -DFAISS_ENABLE_SVS -DFAISS_SVS_RUNTIME_VERSION=${FAISS_SVS_RUNTIME_VERSION}
     )
   endif()
+  if(FAISS_ENABLE_NPU)
+    set_property(SOURCE ${source} APPEND PROPERTY SWIG_FLAGS -DFAISS_ENABLE_NPU)
+  endif()
   if(FAISS_ENABLE_DISK_IVF)
     set_property(SOURCE ${source} APPEND PROPERTY
       SWIG_FLAGS -DFAISS_ENABLE_DISK_IVF
@@ -428,6 +431,28 @@ foreach(tgt swigfaiss swigfaiss_avx2 swigfaiss_avx512
     endif()
   endif()
 endforeach()
+
+if(FAISS_ENABLE_NPU)
+  foreach(tgt swigfaiss swigfaiss_avx2 swigfaiss_avx512
+      swigfaiss_avx512_spr swigfaiss_sve)
+    target_compile_definitions(${tgt} PRIVATE FAISS_ENABLE_NPU)
+    target_link_libraries(${tgt} PRIVATE faiss_npu)
+  endforeach()
+  set_target_properties(faiss_npu PROPERTIES INSTALL_RPATH "$ORIGIN")
+  install(TARGETS faiss_npu LIBRARY DESTINATION faiss)
+  if(SKBUILD)
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+      message(FATAL_ERROR "The Ascend Flat IP wheel requires an AArch64 build")
+    endif()
+    set(FAISS_NPU_OPS_PACKAGE "" CACHE FILEPATH "Ascend custom operator installer")
+    if(NOT EXISTS "${FAISS_NPU_OPS_PACKAGE}")
+      message(FATAL_ERROR "Set FAISS_NPU_OPS_PACKAGE to the built Ascend operator installer")
+    endif()
+    install(FILES "${FAISS_NPU_OPS_PACKAGE}"
+      DESTINATION faiss RENAME ops_faiss_npu_aarch64.run)
+    install(FILES npu_setup.py DESTINATION faiss)
+  endif()
+endif()
 
 # Install the core faiss shared libraries into the Python package directory
 # so that auditwheel/delocate can find and bundle them with the SWIG modules.

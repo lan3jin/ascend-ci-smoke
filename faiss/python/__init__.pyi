@@ -733,6 +733,11 @@ class IndexFlat(IndexFlatCodes):
 class IndexFlatIP(IndexFlat):
     def __init__(self, d: int) -> None: ...
 
+class NpuIndexFlatIP(Index):
+    device: int
+
+    def __init__(self, d: int, device: int = 0) -> None: ...
+
 class IndexFlatL2(IndexFlat):
     cached_l2norms: Float32Vector
 
