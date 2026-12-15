@@ -46,6 +46,12 @@ function(pack_custom)
   # Override default output name: libcust_opapi.so -> libfaiss_npu_opapi.so
   set_target_properties(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PROPERTIES OUTPUT_NAME faiss_npu_opapi)
 
+  # Flat operators call CANN l0op functions. Declare their library here so
+  # dlopen can resolve them from Python as well as from a C++ executable.
+  find_library(CANN_OPAPI_LIBRARY opapi
+    HINTS "${ASCEND_DIR}" PATH_SUFFIXES lib64 lib REQUIRED)
+  target_link_libraries(${PACK_CUSTOM_NAME}_ascendc_cust_opapi PRIVATE ${CANN_OPAPI_LIBRARY})
+
   # Merge the BinaryFlat TopK kernels into the opapi library so a single .so
   # is shipped. The kernel archive is linked by file path instead of target
   # name on purpose: the opapi target must not depend on the ascendc
